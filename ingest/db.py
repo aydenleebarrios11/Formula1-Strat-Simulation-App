@@ -1,5 +1,3 @@
-from turtle import position
-
 import psycopg2
 from dotenv import load_dotenv
 import os
@@ -110,6 +108,17 @@ def get_or_create_driver_team_season(conn, driver_id, team_id, season):
     )
     conn.commit()
 
+def insert_result(conn, session_id, driver_id, grid_position, finish_position, points, status):
+    cur = conn.cursor()
+    cur.execute("SELECT 1 FROM results WHERE session_id = %s AND driver_id = %s", (session_id, driver_id))
+    if cur.fetchone():
+        return
+    cur.execute(
+        "INSERT INTO results (session_id, driver_id, grid_position, finish_position, points, status) VALUES (%s, %s, %s, %s, %s, %s)",
+        (session_id, driver_id, grid_position, finish_position, points, status)
+    )
+    conn.commit()
+
 def insert_lap(conn, session_id, driver_id, lap_number, lap_time_ms, sector1_ms, sector2_ms, sector3_ms, compound, tyre_life, stint_number, position, track_status, is_pit_out_lap, is_pit_in_lap, is_accurate):
     cur = conn.cursor()
 
@@ -137,3 +146,18 @@ def insert_pit_stop(conn, session_id, driver_id, lap_number, duration_ms):
     )
 
     conn.commit()
+
+def insert_weather(conn, session_id, air_temp_c, track_temp_c, humidity_pct, is_raining):
+    cur = conn.cursor()
+
+    cur.execute("SELECT 1 FROM weather WHERE session_id = %s", (session_id,))
+    if cur.fetchone():
+        return
+
+    cur.execute(
+        "INSERT INTO weather (session_id, air_temp_c, track_temp_c, humidity_pct, is_raining) VALUES (%s, %s, %s, %s, %s)", 
+        (session_id, air_temp_c, track_temp_c, humidity_pct, is_raining)
+    )
+
+    conn.commit()
+

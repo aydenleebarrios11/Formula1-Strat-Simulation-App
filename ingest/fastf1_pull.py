@@ -8,8 +8,10 @@ from db import (
     get_or_create_session,
     get_or_create_team,
     get_or_create_driver,
+    insert_result,
     insert_lap,
     insert_pit_stop,
+    insert_weather
 )
 import os
 import math
@@ -51,6 +53,18 @@ def pull_session(year, event, session_type):
         session_type=session_type,
         session_date=session.date
     )
+
+    # Insert session-level weather, aggregated from the time-series weather data
+    weather = session.weather_data
+    insert_weather(
+        conn,
+        session_id=session_id,
+        air_temp_c=float(weather['AirTemp'].mean()),
+        track_temp_c=float(weather['TrackTemp'].mean()),
+        humidity_pct=to_int_or_none(weather['Humidity'].mean()),
+        is_raining=bool((weather['Rainfall'] == True).any())
+    )
+
 
     # Insert session results, and build a code -> driver_id map for the laps pass below
     driver_ids_by_code = {}
@@ -150,17 +164,6 @@ def normalize_compound(compound):
     if compound in VALID_COMPOUNDS:
         return compound
     return 'UNKNOWN'
-
-def insert_result(conn, session_id, driver_id, grid_position, finish_position, points, status):
-    cur = conn.cursor()
-    cur.execute("SELECT 1 FROM results WHERE session_id = %s AND driver_id = %s", (session_id, driver_id))
-    if cur.fetchone():
-        return
-    cur.execute(
-        "INSERT INTO results (session_id, driver_id, grid_position, finish_position, points, status) VALUES (%s, %s, %s, %s, %s, %s)",
-        (session_id, driver_id, grid_position, finish_position, points, status)
-    )
-    conn.commit()
 
 if __name__ == "__main__":
     session_id = pull_session(2025, "Brazil", "R")
