@@ -20,12 +20,14 @@ import math
 CACHE_DIR = os.path.join(os.path.dirname(__file__), '..', 'cache')
 fastf1.Cache.enable_cache(CACHE_DIR)
 
+YEARS = [2022, 2023, 2024, 2025]
+
 VALID_COMPOUNDS = {'SOFT', 'MEDIUM', 'HARD', 'INTERMEDIATE', 'WET'}
 
 def pull_session(year, event, session_type):
     # Get the session data from FastF1
     session = fastf1.get_session(year, event, session_type)
-    session.load()
+    session.load(laps=True, telemetry=False, weather=True, messages=False)
 
     # Connect to the database
     conn = get_connection()
@@ -54,16 +56,21 @@ def pull_session(year, event, session_type):
         session_date=session.date
     )
 
-    # Insert session-level weather, aggregated from the time-series weather data
+    # Insert session-level weather, aggregated from the time-series weather data.
+    # Some sessions have no weather data available from FastF1 at all - skip rather
+    # than insert NaNs into NOT NULL columns.
     weather = session.weather_data
-    insert_weather(
-        conn,
-        session_id=session_id,
-        air_temp_c=float(weather['AirTemp'].mean()),
-        track_temp_c=float(weather['TrackTemp'].mean()),
-        humidity_pct=to_int_or_none(weather['Humidity'].mean()),
-        is_raining=bool((weather['Rainfall'] == True).any())
-    )
+    if weather.empty:
+        print(f"  No weather data available for {session.event.EventName} {session_type}, skipping weather insert")
+    else:
+        insert_weather(
+            conn,
+            session_id=session_id,
+            air_temp_c=float(weather['AirTemp'].mean()),
+            track_temp_c=float(weather['TrackTemp'].mean()),
+            humidity_pct=to_int_or_none(weather['Humidity'].mean()),
+            is_raining=bool((weather['Rainfall'] == True).any())
+        )
 
 
     # Insert session results, and build a code -> driver_id map for the laps pass below
@@ -166,5 +173,27 @@ def normalize_compound(compound):
     return 'UNKNOWN'
 
 if __name__ == "__main__":
-    session_id = pull_session(2025, "Brazil", "R")
-    print("Session ID:", session_id)
+
+    # Pulling sessions from the ground effect era 2022-2025
+    pulled = []
+    failed = []
+
+    for year in YEARS:
+        events = fastf1.get_event_schedule(year)
+        events = events[events['RoundNumber'] > 0] # Skip pre-season testing
+        for _, event in events.iterrows():
+            label = f"{year} Round {event['RoundNumber']}: {event['EventName']}"
+            print(f"Pulling {label}...")
+            try:
+                pull_session(year, event['RoundNumber'], 'R')
+                print("  OK")
+                pulled.append(label)
+            except Exception as e:
+                print(f"  FAILED: {e}")
+                failed.append(label)
+
+    print(f"\nDone: {len(pulled)} pulled, {len(failed)} failed")
+    if failed:
+        print("Failed:")
+        for f in failed:
+            print(f"  - {f}")
