@@ -1,18 +1,4 @@
-import psycopg2
-from dotenv import load_dotenv
-import os
-
-def get_connection():
-    load_dotenv()  # Load environment variables from .env file
-    
-    conn = psycopg2.connect(
-        host="localhost",
-        port=os.environ["POSTGRES_PORT"],
-        dbname=os.environ["POSTGRES_DB"],
-        user=os.environ["POSTGRES_USER"],
-        password=os.environ["POSTGRES_PASSWORD"]
-    )
-    return conn
+from common.db import get_connection
 
 
 def get_or_create_circuit(conn, name, country, location):

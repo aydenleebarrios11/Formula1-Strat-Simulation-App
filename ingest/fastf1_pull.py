@@ -1,6 +1,7 @@
 import fastf1
+from fastf1.exceptions import RateLimitExceededError
 import pandas as pd
-from db import (
+from ingest.db import (
     get_connection,
     get_or_create_circuit,
     get_or_create_driver_team_season,
@@ -178,8 +179,17 @@ if __name__ == "__main__":
     pulled = []
     failed = []
 
+    rate_limited = False
     for year in YEARS:
-        events = fastf1.get_event_schedule(year)
+        if rate_limited:
+            break
+
+        try:
+            events = fastf1.get_event_schedule(year)
+        except RateLimitExceededError:
+            print(f"Rate limit hit fetching {year} schedule, stopping run")
+            break
+
         events = events[events['RoundNumber'] > 0] # Skip pre-season testing
         for _, event in events.iterrows():
             label = f"{year} Round {event['RoundNumber']}: {event['EventName']}"
@@ -188,6 +198,11 @@ if __name__ == "__main__":
                 pull_session(year, event['RoundNumber'], 'R')
                 print("  OK")
                 pulled.append(label)
+            except RateLimitExceededError:
+                print(f"  Rate limit hit, stopping run (already-pulled races are cached, safe to rerun later)")
+                failed.append(label)
+                rate_limited = True
+                break
             except Exception as e:
                 print(f"  FAILED: {e}")
                 failed.append(label)
